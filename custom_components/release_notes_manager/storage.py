@@ -8,6 +8,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
 from .const import SIGNAL_DATA_UPDATED
+from .texts import default_categories, language_of
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -159,20 +160,8 @@ class ReleaseNotesStorage:
             return False
     
     def _get_default_categories(self) -> list[dict[str, str]]:
-        """Get default categories."""
-        return [
-            {"id": "general", "label": "Allgemein", "color": "gray"},
-            {"id": "heating", "label": "Heizung", "color": "orange"},
-            {"id": "energy", "label": "Energie", "color": "green"},
-            {"id": "automation", "label": "Automation", "color": "blue-dark"},
-            {"id": "device", "label": "Gerät", "color": "purple"},
-            {"id": "integration", "label": "Integration", "color": "pink"},
-            {"id": "ui", "label": "UI/UX", "color": "blue-light"},
-            {"id": "performance", "label": "Performance", "color": "yellow"},
-            {"id": "security", "label": "Sicherheit", "color": "red"},
-            {"id": "bugfix", "label": "Bugfix", "color": "green"},
-            {"id": "breaking", "label": "Breaking Change", "color": "pink"}
-        ]
+        """Get default categories in the language of Home Assistant."""
+        return default_categories(language_of(self._hass))
 
     def _get_default_settings(self) -> dict[str, Any]:
         """Get default settings."""

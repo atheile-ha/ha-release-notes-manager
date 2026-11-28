@@ -161,3 +161,26 @@ class TestReadmeAndLinks:
         if not actual:
             pytest.skip("GITHUB_REPOSITORY nicht gesetzt")
         assert f"github.com/{actual}" in readme
+
+
+class TestDefaultCategoryLabels:
+    """Die Standardkategorien stehen im Backend, im Admin-Interface und in der Karte; die Übersetzungen müssen übereinstimmen."""
+
+    def test_admin_and_card_match_the_backend(self, load_module, admin_html):
+        expected = {cid: [de, en] for cid, _color, de, en in load_module("texts").DEFAULT_CATEGORIES}
+        # "update" legt der Update-Tracker an
+        expected["update"] = ["Update", "Update"]
+
+        block = re.search(r"const DEFAULT_CATEGORY_LABELS = \{(.*?)\};", admin_html, re.S).group(1)
+        admin = {m[0]: [m[1], m[2]] for m in re.findall(r"(\w+): \['([^']+)', '([^']+)'\]", block)}
+        assert admin == expected
+
+        card = read(ROOT / "frontend" / "src" / "i18n.ts")
+        block = re.search(r"const DEFAULT_LABELS[^=]*= \{(.*?)\n\};", card, re.S).group(1)
+        cards = {m[0]: [m[1], m[2]] for m in re.findall(r'(\w+): \{ de: "([^"]+)", en: "([^"]+)" \}', block)}
+        assert cards == expected
+
+    def test_update_tracker_categories_are_translated(self, load_module):
+        texts = load_module("texts")
+        assert texts.text("de", "category_integration") == "Integration / Addon"
+        assert texts.text("en", "category_integration") == "Integration / Add-on"

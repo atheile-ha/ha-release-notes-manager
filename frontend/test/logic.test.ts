@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { filterReleases, findCategory, formatDateDE, newestReleaseId, summarize, toColorId } from "../src/logic";
+import { filterReleases, findCategory, newestReleaseId, summarize, toColorId } from "../src/logic";
+import { categoryLabel, formatDate, languageOf, t } from "../src/i18n";
 import type { Release } from "../src/types";
 
 const release = (id: number, date: string, extra: Partial<Release> = {}): Release => ({
@@ -82,9 +83,48 @@ describe("summarize", () => {
   });
 });
 
-describe("formatDateDE", () => {
-  it("formats ISO dates", () => {
-    expect(formatDateDE("2026-10-18")).toBe("18.10.2026");
-    expect(formatDateDE("")).toBe("");
+describe("formatDate", () => {
+  it("formats ISO dates per language", () => {
+    expect(formatDate("2026-10-18", "de")).toBe("18.10.2026");
+    expect(formatDate("2026-10-18", "en")).toBe("Oct 18, 2026");
+    expect(formatDate("", "de")).toBe("");
+    expect(formatDate("", "en")).toBe("");
+  });
+
+  it("follows the date format of the Home Assistant profile", () => {
+    expect(formatDate("2026-10-18", "en", { date_format: "DMY" })).toBe("18/10/2026");
+    expect(formatDate("2026-10-18", "en", { date_format: "MDY" })).toBe("10/18/2026");
+    expect(formatDate("2026-10-18", "de", { date_format: "YMD" })).toBe("2026-10-18");
+    expect(formatDate("2026-10-18", "en", { date_format: "language", language: "de" })).toBe("18.10.2026");
+    // unknown language code and the "language" default fall back to the card language
+    expect(formatDate("2026-10-18", "de", { date_format: "language", language: "zz-invalid-" })).toBe("18.10.2026");
+    expect(formatDate("2026-10-18", "de", {})).toBe("18.10.2026");
+  });
+});
+
+describe("languageOf", () => {
+  it("uses German for de and English for everything else", () => {
+    expect(languageOf("de")).toBe("de");
+    expect(languageOf("de-AT")).toBe("de");
+    expect(languageOf("en")).toBe("en");
+    expect(languageOf("fr")).toBe("en");
+    expect(languageOf(undefined)).toBe("en");
+  });
+});
+
+describe("t", () => {
+  it("fills in values", () => {
+    expect(t("de", "loadMore", { count: 3 })).toBe("Weitere Releases laden (3 verbleibend)");
+    expect(t("en", "loadMore", { count: 3 })).toBe("Load more releases (3 remaining)");
+  });
+});
+
+describe("categoryLabel", () => {
+  it("translates the default names and keeps everything else", () => {
+    expect(categoryLabel("en", { id: "heating", label: "Heizung" })).toBe("Heating");
+    expect(categoryLabel("de", { id: "heating", label: "Heating" })).toBe("Heizung");
+    expect(categoryLabel("en", { id: "integration", label: "Integration / Addon" })).toBe("Integration / Add-on");
+    expect(categoryLabel("en", { id: "heating", label: "Fußbodenheizung" })).toBe("Fußbodenheizung");
+    expect(categoryLabel("en", { id: "custom_1", label: "Garten" })).toBe("Garten");
   });
 });

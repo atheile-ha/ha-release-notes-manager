@@ -18,6 +18,6 @@ if (!registry.customCards.some((entry) => entry.type === "release-notes-card")) 
   registry.customCards.push({
     type: "release-notes-card",
     name: "Release Notes",
-    description: "Releases, Änderungen und bekannte Fehler aus dem Release Notes Manager",
+    description: "Releases, changes and known issues from the Release Notes Manager",
   });
 }

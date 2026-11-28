@@ -26,8 +26,8 @@ CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 # jeweiligen Datei tatsächlich etwas geändert wurde - nicht automatisch bei
 # jedem Release. manifest.json führt zusätzlich die übergreifende
 # Paket-/Release-Version (für HACS), die auch die Dashboard-Karte verwendet.
-BACKEND_VERSION = "0.8.2"   # __init__.py, api.py, storage.py, update_tracker.py, versioning.py, websocket.py
-ADMIN_VERSION = "0.8.1"     # release-notes.html (Eingabe-Dashboard)
+BACKEND_VERSION = "0.9.0"   # __init__.py, api.py, storage.py, update_tracker.py, versioning.py, websocket.py
+ADMIN_VERSION = "0.9.0"     # release-notes.html (Eingabe-Dashboard)
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """

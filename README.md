@@ -4,182 +4,145 @@
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 
-Ein elegantes Tool zur Verwaltung und Anzeige von Release Notes direkt in Home Assistant. Inoffizielle Integration, nicht mit dem Home-Assistant-Projekt verbunden.
+Keep a changelog for your own Home Assistant setup: what you changed, which problems are still open and which updates were installed. You write the entries in an admin page, and a dashboard card shows the latest ones.
 
-## ✨ Features
+This is an unofficial integration and is not affiliated with the Home Assistant project.
 
-- 📋 **Release-Verwaltung** - Versionen, Kategorien, Status-Tracking
-- ⚠️ **Known Issues** - Bekannte Probleme dokumentieren, verfolgen und beim nächsten Release automatisch übernehmen
-- 🎨 **Admin-Interface (Eingabe-Dashboard)** - Vollständiges Verwaltungs-Interface zum Erstellen und Bearbeiten von Releases
-- 🖥️ **Dashboard-Karte** (`custom:release-notes-card`) - Kompakte Anzeige der neuesten Releases, aktualisiert sich sofort nach jedem Speichern
-- 🌓 **Light/Dark Mode** - Folgt dem aktiven Home-Assistant-Theme, im Admin-Interface manuell umschaltbar
-- 📊 **Statistik** - Zeitverlauf von Releases, Features, Änderungen und Bugs im Admin-Interface, filterbar nach Kategorie
-- 🏷️ **Versionsschema einstellbar** - `YYYY.MM.ZZ` oder `xx.yy.zz`, gilt auch für die automatische Update-Dokumentation; bei `YYYY.MM.ZZ` optional mit vorausgefüllter nächster Nummer
-- 🔍 **Suche & Filter** - Schnell das richtige Release finden
-- 🔄 **Immer aktuell** - Karte und Seiten werden nach einem Update ohne manuelles Cache-Leeren neu geladen
-- 🔧 **Einstellungen** - Popup im Admin-Interface, u.a. mit Export/Import des Datenstands als JSON
-- 🖱️ **Drag'n'Drop** - Einträge im Admin-Interface zwischen "Neue Features" und "Änderungen/Bugfixes" verschieben und innerhalb eines Bereichs umsortieren
-- 🔄 **Automatische Update-Dokumentation** - Beobachtet alle `update.*`-Entitäten der Instanz und legt bei abgeschlossenen Updates sowie neu hinzugekommenen/entfernten Integrationen automatisch passende Release-Notes-Einträge an (ein-/ausschaltbar in den Einstellungen)
+## What it does
 
-## 🆕 Version 0.8.2
+- **Releases** with a version, an optional name, a date, new features and changes, each sorted into categories you define.
+- **Known issues** you document once and carry over into every new release until you mark them as fixed.
+- **Update documentation** that runs by itself: when an `update.*` entity finishes an update, or an integration or add-on is installed or removed, an entry appears in the day's release.
+- **Dashboard card** (`custom:release-notes-card`) with search, category filter and collapsible releases. It refreshes as soon as something is saved.
+- **Statistics** for releases, features, changes and open bugs over time, filterable by category.
+- **Admin page** with drag and drop between features and changes, light and dark mode, export and import as JSON.
+- **English and German.** Both the admin page and the card follow your Home Assistant language, and the admin page can be switched manually.
 
-### Bugfix:
+## What's new in 0.9.0
 
-- Die Integration besteht jetzt die Prüfung von Home Assistant (hassfest): Manifest und Konfigurationsschema entsprechen den Vorgaben, an der Konfiguration ändert sich nichts
+- The admin page and the card are available in English and German. The language follows Home Assistant, and you can change it under **Settings → Language**.
+- Entries created by the automatic update documentation and the default categories of new installations use the Home Assistant language too. Existing data stays as it is.
+- Editing a release on a phone no longer squeezes the title field: title and category are stacked on small screens.
+- README and changelog are now maintained in English only.
 
-Vollständige Versionshistorie: [CHANGELOG.md](CHANGELOG.md)
+Full history: [CHANGELOG.md](CHANGELOG.md)
 
-## 🏗️ Architektur
+## Requirements
 
-- **HA-Storage basiert:** Daten werden in Home Assistant's offiziellem Storage-System (`/config/.storage/release_notes_manager`) gespeichert
-- **Dashboard-Karte:** ein Bundle (`frontend/release-notes-card.js`), das Home Assistant in jedes Dashboard lädt. Die URL enthält Paketversion, Datei-Hash und HA-Startzeit, damit Browser und Companion-App nach einem Update die neue Fassung laden
-- **Websocket:** `release_notes_manager/data` liefert Releases und Kategorien, `release_notes_manager/subscribe` meldet jedes Speichern an die Karte (nur für angemeldete Benutzer)
-- **Admin-Interface direkt aus der Integration:** unter `/release-notes/release-notes.html`, ausgeliefert mit `Cache-Control: no-cache` und ETag; kein Kopieren nach `/config/www/` nötig
-- **REST-API:** `GET`/`POST /api/release_notes_manager/data` zum Laden/Speichern im Admin-Interface, `GET /api/release_notes_manager/version` liefert die Versionsstände von Backend und Admin-Interface
-- **Unabhängige Versionsstände:** Backend und Admin-Interface (`release-notes.html`) haben jeweils eigene Versionsnummern, die nur erhöht werden, wenn an genau dieser Datei etwas geändert wurde. Die Paketversion in `manifest.json` wird davon unabhängig bei jedem Release hochgezählt; die Karte verwendet die Paketversion.
+Home Assistant 2024.7.0 or newer. [HACS](https://hacs.xyz) is optional but makes updates easier.
 
-## 🚀 Installation
+## Installation
 
-### Via HACS (empfohlen)
+### With HACS
 
-1. HACS öffnen
-2. Menü (⋮) → "Benutzerdefinierte Repositories"
-3. Repository: `https://github.com/atheile-ha/ha-release-notes-manager`
-4. Kategorie: **Integration**
-5. "Release Notes Manager" installieren
-6. Home Assistant neu starten
+1. Open HACS, then the menu (⋮) in the top right, then **Custom repositories**.
+2. Add `https://github.com/atheile-ha/ha-release-notes-manager` with the type **Integration**.
+3. Download **Release Notes Manager** and restart Home Assistant.
 
-### Manuelle Installation
+### Manually
 
-1. Kopiere `custom_components/release_notes_manager` nach `/config/custom_components/`
-2. Home Assistant neu starten
+1. Copy `custom_components/release_notes_manager` into `/config/custom_components/`.
+2. Restart Home Assistant.
 
-## ⚙️ Konfiguration
+## Setup
 
-**configuration.yaml:**
+Add this line to `configuration.yaml` and restart Home Assistant. The integration has no other options.
+
 ```yaml
 release_notes_manager:
+```
 
-# Optional: Debug-Logging
+### Dashboard card
+
+After the restart, the card is listed as **Release Notes** in the card picker. In YAML:
+
+```yaml
+type: custom:release-notes-card
+# all options are optional
+title: Release Notes   # heading of the card
+count: 1               # releases shown when the card opens (1-50)
+auto_collapse: 30      # seconds of inactivity before the card folds back to the latest release (0 = never)
+```
+
+### Admin page
+
+The admin page is served by the integration at:
+
+```
+http://<your-home-assistant>:8123/release-notes/release-notes.html
+```
+
+To open it from the sidebar, go to **Settings → Dashboards → Add dashboard → Webpage**, enter `/release-notes/release-notes.html` as the URL, and turn on **Show in sidebar**.
+
+> **Note on access:** the admin page and its REST API (`/api/release_notes_manager/data`) do not require a login, because a dashboard iframe cannot send a token. Anyone who can reach your Home Assistant URL can read and change the release notes. Do not expose Home Assistant to the internet without a protected proxy or VPN in front of it. The dashboard card is not affected: it loads its data over the authenticated websocket connection.
+
+## Using it
+
+### Create a release
+
+1. Open the admin page and click **+ New release**.
+2. Enter the version, an optional name and the date.
+3. Add features, changes and known issues. Drag the handle (⠿) to reorder entries or to move them between features and changes.
+4. Click **Save**.
+
+### Track known issues
+
+Add them in the **Known issues** section of a release. Open issues are carried over into every new release. When one is fixed, click **✓ Fixed**, optionally add the version and a short description. It then appears under changes in that release.
+
+### Categories
+
+Click **Categories** to add, rename or delete categories. Click the label of a category to change its color.
+
+### Automatic update documentation
+
+This is on by default and needs no configuration.
+
+- When an `update.*` entity finishes an update, an entry like `1.2.0 → 1.3.0` is added to the category **Update** in today's release. If there is no release for today yet, one is created.
+- Newly added or removed `update.*` entities are recorded as **New installation** or **Uninstalled** in the category **Integration / Add-on**.
+- Several events close together are collected into one notification.
+- The first time the feature runs it only takes stock of what is installed. It does not create entries for software you already have.
+- Each event is checked again against the current state before it is written, so a restart or a briefly unavailable entity does not produce duplicates or false entries.
+
+You can turn it off under **Settings → Automatic update documentation**.
+
+### Settings
+
+- **Appearance:** automatic (follows the Home Assistant theme), light or dark.
+- **Language:** automatic (follows Home Assistant), German or English.
+- **Version scheme:** `YYYY.MM.NN` (year, month, running number) or `xx.yy.zz` (major.minor.patch). It also applies to releases created by the automatic update documentation. With `YYYY.MM.NN` you can have new releases pre-filled with the next number.
+- **Data:** export all data as JSON or restore it from a file.
+
+## How it works
+
+- **Storage:** the data lives in Home Assistant's own storage (`/config/.storage/release_notes_manager`) and is included in Home Assistant backups.
+- **Card:** a single bundle that Home Assistant loads into every dashboard. Its URL contains the package version, a file hash and the start time of Home Assistant, so browsers and the Companion app pick up a new version after an update.
+- **Websocket:** `release_notes_manager/data` returns releases and categories, and `release_notes_manager/subscribe` tells the card after every save. Both need a logged-in user.
+- **REST API:** `GET` and `POST /api/release_notes_manager/data` for the admin page, and `GET /api/release_notes_manager/version` for the version check.
+- **Versions:** the backend and the admin page each have their own version number, which only changes when that part changes. The package version in `manifest.json` is raised with every release, and the card uses it.
+
+## Troubleshooting
+
+**The card or the admin page shows an old version.** Both reload themselves after an update. If the Companion app reports that the card was not found, close the app completely and open it again. In a browser, a hard reload (`Ctrl` + `Shift` + `R`) helps.
+
+**404 when opening the admin page.** Check that the URL is `/release-notes/release-notes.html` and that `release_notes_manager:` is in `configuration.yaml`. The old `/local/release-notes/...` address stopped working with version 0.5.0.
+
+**Saving does not work.** Look at **Settings → System → Logs** and search for `release_notes_manager`. To test the API, run this in the browser console (F12):
+
+```js
+fetch('/api/release_notes_manager/data').then(r => r.json()).then(console.log)
+```
+
+For more detailed logs, add this to `configuration.yaml`:
+
+```yaml
 logger:
-  default: info
   logs:
     custom_components.release_notes_manager: debug
 ```
 
-**Dashboard-Karte:**
+## Development
 
-Die Karte steht nach dem Neustart in der Kartenauswahl unter „Release Notes“ zur Verfügung, oder in YAML:
-```yaml
-type: custom:release-notes-card
-# Optional:
-title: Release Notes   # Überschrift der Karte
-count: 1               # Anzahl Releases beim Öffnen (1-50)
-auto_collapse: 30      # Sekunden nach der letzten Bedienung, bis die Karte auf das neueste Release zurückklappt (0 = aus)
-```
-
-Die Karte lädt über die angemeldete Websocket-Verbindung von Home Assistant und aktualisiert sich sofort, wenn im Admin-Interface gespeichert oder ein Update automatisch dokumentiert wird. Sie folgt dem aktiven Theme (hell/dunkel).
-
-**Admin-Interface als Dashboard-Tab:**
-```yaml
-title: Release Notes
-icon: mdi:note-text
-url: /release-notes/release-notes.html
-```
-
-**Admin-Interface direkt im Browser:**
-```
-http://DEINE-IP:8123/release-notes/release-notes.html
-```
-
-## 📖 Verwendung
-
-### Release erstellen
-
-1. Admin-Interface öffnen (`/release-notes/release-notes.html`)
-2. **"+ Neues Release"** klicken
-3. Formular ausfüllen:
-   - Version (z.B. "2025.1.0")
-   - Name (optional)
-   - Datum
-   - Features, Änderungen/Bugfixes, bekannte Fehler
-4. **"Speichern"** klicken
-
-### Known Issue hinzufügen
-
-1. Release bearbeiten (Stift-Symbol)
-2. Zu **"Bekannte Fehler"** scrollen
-3. **"+ Hinzufügen"** klicken
-4. Titel und Details eingeben
-5. **"Speichern"**
-
-Offene bekannte Fehler werden beim Anlegen eines neuen Release automatisch als Vorschlag übernommen und können dort als gelöst markiert werden.
-
-### Kategorien verwalten
-
-1. Oben rechts **"Kategorien"** klicken
-2. Neue Kategorie hinzufügen oder bestehende bearbeiten
-3. Farbe anpassen (Klick auf das Label)
-
-### Automatische Update-Dokumentation
-
-Läuft standardmäßig aktiviert im Hintergrund und benötigt keine Konfiguration:
-
-- Schließt eine `update.*`-Entität in Home Assistant ein Update ab, wird automatisch ein Eintrag `"[alte Version] → [neue Version]"` in der Kategorie **"Update"** im passenden Tages-Release angelegt (neues Release wird bei Bedarf automatisch erstellt, Versionsschema einstellbar, siehe Einstellungen)
-- Neu hinzugekommene bzw. entfernte `update.*`-Entitäten werden als **"Neuinstallation"**/**"Deinstallation"** in der Kategorie **"Integration / Addon"** dokumentiert
-- Mehrere gleichzeitige Ereignisse werden zu einer gemeinsamen Benachrichtigung gebündelt (Home Assistant → Mitteilungen)
-- Beim ersten Aktivieren wird nur eine stille Bestandsaufnahme durchgeführt, es entstehen keine rückwirkenden Einträge für bereits installierte Komponenten
-- Jedes Ereignis wird pro Entität nur einmal vorgemerkt und vor dem Schreiben nochmals gegen den aktuellen Zustand geprüft - Updates mit Neustart, kurzzeitig nicht verfügbare Entitäten oder spät ladende Integrationen erzeugen dadurch weder doppelte noch falsche Einträge
-
-**Ein-/Ausschalten:** Admin-Interface → **Einstellungen** → Abschnitt „Automatische Update-Dokumentation“
-
-## 🐛 Troubleshooting
-
-### Releases werden nicht angezeigt / Dashboard zeigt eine alte Version
-
-**Lösung 1: Seite neu laden**
-
-Karte und Seiten werden nach einem Update automatisch neu geladen. Zeigt die Companion-App nach einem Update oder Neustart „Karte nicht gefunden“, die App einmal vollständig schließen und neu öffnen. Im Browser hilft notfalls:
-```
-Strg + Shift + R (Hard Reload)
-```
-
-**Lösung 2: Logs prüfen**
-```
-Einstellungen → System → Protokolle
-Suche: "release_notes_manager"
-```
-
-### 404 Error beim Öffnen
-
-**URL prüfen:**
-- ✅ Richtig: `/release-notes/release-notes.html?...`
-- ❌ Falsch: `/local/release-notes/...` (alte URL-Struktur vor v0.5.0)
-
-**configuration.yaml prüfen:**
-```yaml
-release_notes_manager:  # Muss vorhanden sein!
-```
-
-### Speichern funktioniert nicht
-
-**Logs prüfen:**
-```
-Einstellungen → System → Protokolle
-Suche: "Error"
-```
-
-**API-Endpoint testen:**
-```bash
-# In Browser Developer Tools (F12) Console:
-fetch('/api/release_notes_manager/data')
-  .then(r => r.json())
-  .then(d => console.log(d))
-```
-
-## 🛠️ Entwicklung
-
-Die Dashboard-Karte liegt als TypeScript-Quelle (Lit) in `frontend/` und wird mit Vite zu `custom_components/release_notes_manager/frontend/release-notes-card.js` gebaut. Das Bundle ist eingecheckt, damit HACS es ohne Node ausliefert - nach Änderungen an `frontend/src` neu bauen und mit committen:
+The card is written in TypeScript with Lit and built with Vite into `custom_components/release_notes_manager/frontend/release-notes-card.js`. The bundle is committed so HACS can ship it without Node. After changing anything in `frontend/src`, rebuild it and commit the result:
 
 ```bash
 cd frontend
@@ -187,20 +150,17 @@ npm install
 npm run typecheck && npm test && npm run build
 ```
 
-Die Python-Tests (Versionsschema, Update-Erfassung, Konsistenz von Versionen und Markenbildern) laufen mit `pip install -r requirements-test.txt` und `python -m pytest` im Hauptordner. Beide Testläufe und die Prüfung, dass das eingecheckte Bundle aktuell ist, laufen auch bei jedem Push über GitHub Actions.
+The Python tests (version scheme, update tracking, consistency of versions and brand images) run with `pip install -r requirements-test.txt` and `python -m pytest` in the repository root. GitHub Actions runs both test suites on every push and checks that the committed bundle is current.
 
-## 🤝 Support
+## Support
 
-- [GitHub Issues](https://github.com/atheile-ha/ha-release-notes-manager/issues)
-- [Troubleshooting](#-troubleshooting)
+Questions and bug reports are welcome in [GitHub Issues](https://github.com/atheile-ha/ha-release-notes-manager/issues).
 
-## 📜 Lizenz
+## License
 
-MIT License - siehe [LICENSE](LICENSE)
+MIT, see [LICENSE](LICENSE).
 
 ---
 
-Entwickelt für die Home Assistant Community 🏠
-
-**Version:** 0.8.2  
+**Version:** 0.9.0  
 **Repository:** https://github.com/atheile-ha/ha-release-notes-manager

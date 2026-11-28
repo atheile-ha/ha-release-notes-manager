@@ -3,7 +3,7 @@ import adminHtml from "../../custom_components/release_notes_manager/release-not
 
 // Der Rechenkern des Statistik-Popups liegt im Admin-Interface (reines JavaScript ohne Build).
 // Der Test liest den Block zwischen den Markern aus der Datei und führt ihn aus.
-const block = /\/\/ <stats-core>\n([\s\S]*?)\/\/ <\/stats-core>/.exec(adminHtml);
+const block = /\/\/ <stats-core>\r?\n([\s\S]*?)\/\/ <\/stats-core>/.exec(adminHtml);
 if (!block) throw new Error("stats-core block not found in release-notes.html");
 
 interface Bucket {

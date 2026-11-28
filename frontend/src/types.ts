@@ -1,5 +1,7 @@
 export interface HomeAssistant {
   themes?: { darkMode?: boolean };
+  language?: string;
+  locale?: { language?: string; date_format?: string };
   callWS<T>(message: Record<string, unknown>): Promise<T>;
   connection: {
     subscribeMessage<T>(

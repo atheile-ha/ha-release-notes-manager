@@ -1,60 +1,60 @@
 ---
 name: Bug Report
-about: Melde einen Fehler
+about: Report a problem
 title: '[BUG] '
 labels: bug
 assignees: ''
 ---
 
-## 🐛 Beschreibung des Problems
+## Description
 
-<!-- Beschreibe das Problem kurz und präzise -->
+<!-- Describe the problem briefly and precisely -->
 
-## 📋 Schritte zur Reproduktion
+## Steps to reproduce
 
 1. 
 2. 
 3. 
 
-## ✅ Erwartetes Verhalten
+## Expected behavior
 
-<!-- Was sollte passieren? -->
+<!-- What should happen? -->
 
-## ❌ Tatsächliches Verhalten
+## Actual behavior
 
-<!-- Was passiert stattdessen? -->
+<!-- What happens instead? -->
 
-## 🖥️ System-Informationen
+## System information
 
-- **Home Assistant Version:** 
-- **Release Notes Manager Version:** 
+- **Home Assistant version:** 
+- **Release Notes Manager version:** 
 - **Browser:** 
-- **Betriebssystem:** 
+- **Operating system:** 
 
-## 📸 Screenshots
+## Screenshots
 
-<!-- Falls relevant, füge Screenshots hinzu -->
+<!-- If relevant, add screenshots -->
 
-## 📝 Logs
+## Logs
 
 <details>
-<summary>Home Assistant Logs</summary>
+<summary>Home Assistant logs</summary>
 
 ```
-Füge hier die relevanten Logs ein
+Paste the relevant logs here
 ```
 
 </details>
 
 <details>
-<summary>Browser Console</summary>
+<summary>Browser console</summary>
 
 ```
-Füge hier die Browser Console Ausgabe ein (F12)
+Paste the browser console output here (F12)
 ```
 
 </details>
 
-## ℹ️ Zusätzliche Informationen
+## Additional information
 
-<!-- Weitere hilfreiche Details -->
+<!-- Anything else that might help -->

@@ -1,10 +1,10 @@
 import { LitElement, html, nothing, svg, type PropertyValues, type TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
 import { fetchData, onConnectionReady, subscribeUpdates } from "./api";
+import { categoryLabel, formatDate, languageOf, t, type Lang, type TextKey } from "./i18n";
 import {
   filterReleases,
   findCategory,
-  formatDateDE,
   newestReleaseId,
   openIssues,
   resolvedIssues,
@@ -43,6 +43,14 @@ export class ReleaseNotesCard extends LitElement {
   @state() private _displayCount = DEFAULT_COUNT;
   @state() private _expanded = new Set<number>();
   @state() private _details = new Set<string>();
+
+  private get _lang(): Lang {
+    return languageOf(this.hass?.locale?.language ?? this.hass?.language);
+  }
+
+  private _t(key: TextKey, values?: Record<string, string | number>): string {
+    return t(this._lang, key, values);
+  }
 
   private _started = false;
   private _dark = false;
@@ -215,19 +223,22 @@ export class ReleaseNotesCard extends LitElement {
     if (!this.hass) {
       return nothing;
     }
-    const categories = [...(this._data?.categories ?? [])].sort((a, b) => a.label.localeCompare(b.label, "de"));
+    const lang = this._lang;
+    const categories = (this._data?.categories ?? [])
+      .map((c) => ({ id: c.id, label: categoryLabel(lang, c) }))
+      .sort((a, b) => a.label.localeCompare(b.label, lang));
     return html`
       <div class="toolbar">
-        <h2 class="title"><svg viewBox="0 0 64 64" aria-hidden="true">${ICON_LOGO}</svg>${this._config.title ?? "Release Notes"}</h2>
-        <button type="button" class="icon" title="Nur neuestes Release anzeigen" aria-label="Nur neuestes Release anzeigen" @click=${this._resetView}>
+        <h2 class="title"><svg viewBox="0 0 64 64" aria-hidden="true">${ICON_LOGO}</svg>${this._config.title ?? this._t("defaultTitle")}</h2>
+        <button type="button" class="icon" title=${this._t("showNewestOnly")} aria-label=${this._t("showNewestOnly")} @click=${this._resetView}>
           <svg viewBox="0 0 24 24" aria-hidden="true">${ICON_TOP}</svg>
         </button>
       </div>
       <div class="filters">
         <input
           type="search"
-          placeholder="Suchen …"
-          aria-label="Suchen"
+          placeholder=${this._t("search")}
+          aria-label=${this._t("searchLabel")}
           .value=${this._search}
           @input=${(e: Event) => {
             this._search = (e.target as HTMLInputElement).value;
@@ -235,13 +246,13 @@ export class ReleaseNotesCard extends LitElement {
           }}
         />
         <select
-          aria-label="Kategorie"
+          aria-label=${this._t("category")}
           @change=${(e: Event) => {
             this._category = (e.target as HTMLSelectElement).value;
             this._touch();
           }}
         >
-          <option value="all" ?selected=${this._category === "all"}>Alle Kategorien</option>
+          <option value="all" ?selected=${this._category === "all"}>${this._t("allCategories")}</option>
           ${categories.map((c) => html`<option value=${c.id} ?selected=${this._category === c.id}>${c.label}</option>`)}
         </select>
       </div>
@@ -253,15 +264,15 @@ export class ReleaseNotesCard extends LitElement {
     if (!this._data) {
       return this._failed
         ? html`<div class="message">
-            <span>Die Release Notes konnten nicht geladen werden.</span>
-            <button type="button" class="text" @click=${this._retry}>Erneut versuchen</button>
+            <span>${this._t("loadFailed")}</span>
+            <button type="button" class="text" @click=${this._retry}>${this._t("retry")}</button>
           </div>`
-        : html`<div class="message"><div class="spinner" role="progressbar" aria-label="Lädt"></div></div>`;
+        : html`<div class="message"><div class="spinner" role="progressbar" aria-label=${this._t("loading")}></div></div>`;
     }
     const filtered = filterReleases(this._data.releases, this._search, this._category);
     if (filtered.length === 0) {
       return html`<div class="message">
-        ${this._data.releases.length === 0 ? "Noch keine Releases vorhanden." : "Keine Releases gefunden."}
+        ${this._data.releases.length === 0 ? this._t("noReleases") : this._t("noMatches")}
       </div>`;
     }
     // Bei einer Suche alle Treffer zeigen, sonst nur die ersten count Releases
@@ -271,7 +282,7 @@ export class ReleaseNotesCard extends LitElement {
       <div class="releases">${shown.map((r) => this._renderRelease(r))}</div>
       ${remaining > 0
         ? html`<div class="more">
-            <button type="button" class="text" @click=${this._showMore}>Weitere Releases laden (${remaining} verbleibend)</button>
+            <button type="button" class="text" @click=${this._showMore}>${this._t("loadMore", { count: remaining })}</button>
           </div>`
         : nothing}
     `;
@@ -298,27 +309,27 @@ export class ReleaseNotesCard extends LitElement {
         }}
       >
         <div class="release-title-row">
-          <h3 class="release-title">Version ${r.version}${r.name ? ` - ${r.name}` : ""}</h3>
-          <span class="release-date">${formatDateDE(r.date)}</span>
+          <h3 class="release-title">${this._t("version", { version: r.version })}${r.name ? ` - ${r.name}` : ""}</h3>
+          <span class="release-date">${formatDate(r.date, this._lang, this.hass?.locale)}</span>
         </div>
         <div class="chips">
-          ${r.id === this._newestId ? html`<span class="chip">Aktuell</span>` : nothing}
-          ${summary.features > 0 ? this._chip("features", summary.features, summary.features === 1 ? "Feature" : "Features") : nothing}
-          ${summary.changes > 0 ? this._chip("changes", summary.changes, summary.changes === 1 ? "Änderung" : "Änderungen") : nothing}
-          ${summary.issues > 0 ? this._chip("issues", summary.issues, "Fehler") : nothing}
+          ${r.id === this._newestId ? html`<span class="chip">${this._t("current")}</span>` : nothing}
+          ${summary.features > 0 ? this._chip("features", summary.features, this._t(summary.features === 1 ? "feature" : "features")) : nothing}
+          ${summary.changes > 0 ? this._chip("changes", summary.changes, this._t(summary.changes === 1 ? "change" : "changes")) : nothing}
+          ${summary.issues > 0 ? this._chip("issues", summary.issues, this._t(summary.issues === 1 ? "issue" : "issues")) : nothing}
         </div>
       </div>
       ${open
         ? html`<div class="release-body">
             ${(r.features ?? []).length > 0
               ? html`<div>
-                  <h4 class="group-title">Neue Features</h4>
+                  <h4 class="group-title">${this._t("newFeatures")}</h4>
                   <ul class="items">${(r.features ?? []).map((f) => html`<li class="item">${this._renderItem(r, "f", f)}</li>`)}</ul>
                 </div>`
               : nothing}
             ${(r.changes ?? []).length > 0 || resolved.length > 0
               ? html`<div>
-                  <h4 class="group-title">Änderungen / Bugfixes</h4>
+                  <h4 class="group-title">${this._t("changesAndFixes")}</h4>
                   <ul class="items">
                     ${(r.changes ?? []).map((c) => html`<li class="item">${this._renderItem(r, "c", c)}</li>`)}
                     ${resolved.map((i) => this._renderResolved(r, i))}
@@ -327,7 +338,7 @@ export class ReleaseNotesCard extends LitElement {
               : nothing}
             ${issues.length > 0
               ? html`<div>
-                  <h4 class="group-title">Bekannte Fehler</h4>
+                  <h4 class="group-title">${this._t("knownIssues")}</h4>
                   <ul class="items issues">${issues.map((i) => html`<li class="item issue">${this._renderItem(r, "i", i)}</li>`)}</ul>
                 </div>`
               : nothing}
@@ -343,7 +354,7 @@ export class ReleaseNotesCard extends LitElement {
 
   private _label(categoryId: string | undefined): TemplateResult {
     const category = findCategory(this._data?.categories ?? [], categoryId);
-    return html`<span class="lbl lbl-${toColorId(category.color)}">${category.label}</span>`;
+    return html`<span class="lbl lbl-${toColorId(category.color)}">${categoryLabel(this._lang, category)}</span>`;
   }
 
   private _renderItem(r: Release, type: string, item: ReleaseItem): TemplateResult {
@@ -370,7 +381,7 @@ export class ReleaseNotesCard extends LitElement {
       ${this._label(issue.category)}
       <div class="item-main">
         <div class="item-title">${issue.title}</div>
-        <div class="chips"><span class="chip done">Gelöst in ${r.version}</span></div>
+        <div class="chips"><span class="chip done">${this._t("resolvedIn", { version: r.version })}</span></div>
         ${issue.resolution ? html`<div class="item-resolution">${issue.resolution}</div>` : nothing}
       </div>
     </li>`;

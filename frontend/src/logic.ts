@@ -67,14 +67,6 @@ export function findCategory(categories: Category[], id: string | undefined): Ca
   return categories.find((c) => c.id === wanted) ?? { id: wanted, label: wanted, color: "gray" };
 }
 
-export function formatDateDE(date: string): string {
-  if (!date) {
-    return "";
-  }
-  const [y, m, d] = date.split("-");
-  return `${d}.${m}.${y}`;
-}
-
 // Neuestes Release nach Datum, bei gleichem Datum das zuletzt angelegte
 export function newestReleaseId(releases: Release[]): number | null {
   const sorted = [...releases].sort(

@@ -1,27 +1,27 @@
 ---
 name: Feature Request
-about: Schlage eine neue Funktion vor
+about: Suggest a new feature
 title: '[FEATURE] '
 labels: enhancement
 assignees: ''
 ---
 
-## ✨ Feature-Beschreibung
+## Description
 
-<!-- Beschreibe die gewünschte Funktion -->
+<!-- Describe the feature you would like -->
 
-## 🎯 Problem / Use Case
+## Problem / use case
 
-<!-- Welches Problem würde diese Funktion lösen? -->
+<!-- Which problem would this feature solve? -->
 
-## 💡 Vorgeschlagene Lösung
+## Proposed solution
 
-<!-- Wie stellst du dir die Implementierung vor? -->
+<!-- How do you imagine it working? -->
 
-## 🔄 Alternativen
+## Alternatives
 
-<!-- Hast du andere Lösungen in Betracht gezogen? -->
+<!-- Have you considered other solutions? -->
 
-## ℹ️ Zusätzliche Informationen
+## Additional information
 
-<!-- Screenshots, Mockups, Links zu ähnlichen Features -->
+<!-- Screenshots, mockups, links to similar features -->

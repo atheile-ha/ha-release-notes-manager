@@ -29,6 +29,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 
 from .storage import ReleaseNotesStorage
+from .texts import language_of, text
 from .versioning import get_scheme, next_version
 
 _LOGGER = logging.getLogger(__name__)
@@ -39,8 +40,8 @@ CACHE_STORAGE_KEY = "release_notes_manager_update_cache"
 LIVE_FLUSH_DELAY = 300  # 5 Minuten - Live erkannte Updates ohne Neustart
 STARTUP_FLUSH_DELAY = 120  # 2 Minuten ab EVENT_HOMEASSISTANT_STARTED
 
-CATEGORY_UPDATE = {"id": "update", "label": "Update", "color": "gray"}
-CATEGORY_INTEGRATION = {"id": "integration", "label": "Integration / Addon", "color": "blue-dark"}
+CATEGORY_UPDATE = {"id": "update", "key": "category_update", "color": "gray"}
+CATEGORY_INTEGRATION = {"id": "integration", "key": "category_integration", "color": "blue-dark"}
 
 
 class UpdateTracker:
@@ -62,6 +63,11 @@ class UpdateTracker:
         self._pending: dict[str, dict[str, Any]] = {}
         self._flush_unsub = None
         self._flush_due: float | None = None
+
+    @property
+    def _language(self) -> str:
+        """Language of the entries and notifications: follows Home Assistant."""
+        return language_of(self._hass)
 
     async def async_setup(self) -> None:
         """Cache laden und Listener registrieren."""
@@ -116,7 +122,7 @@ class UpdateTracker:
                 self._queue(entity_id, {
                     "entity_id": entity_id,
                     "title": cached.get("title") or entity_id,
-                    "details": f"Deinstallation {cached.get('installed_version') or '?'}",
+                    "details": text(self._language, "uninstall", version=cached.get("installed_version") or "?"),
                     "category": CATEGORY_INTEGRATION,
                     "kind": "uninstall",
                 })
@@ -155,7 +161,7 @@ class UpdateTracker:
                 self._queue(entity_id, {
                     "entity_id": entity_id,
                     "title": cached.get("title") or (old_state.name if old_state else entity_id),
-                    "details": f"Deinstallation {cached.get('installed_version') or '?'}",
+                    "details": text(self._language, "uninstall", version=cached.get("installed_version") or "?"),
                     "category": CATEGORY_INTEGRATION,
                     "kind": "uninstall",
                 })
@@ -215,7 +221,7 @@ class UpdateTracker:
             self._queue(entity_id, {
                 "entity_id": entity_id,
                 "title": self._resolve_title(entity_id, state),
-                "details": f"Neuinstallation {installed_version}",
+                "details": text(self._language, "install", version=installed_version),
                 "category": CATEGORY_INTEGRATION,
                 "kind": "install",
                 "expected_version": installed_version,
@@ -324,7 +330,7 @@ class UpdateTracker:
             category_id = self._resolve_or_create_category(
                 categories,
                 item["category"]["id"],
-                item["category"]["label"],
+                text(self._language, item["category"]["key"]),
                 item["category"]["color"],
             )
 
@@ -443,8 +449,8 @@ class UpdateTracker:
             "persistent_notification",
             "create",
             {
-                "title": "Release Notes aktualisiert",
-                "message": f"Release {version}:\n{message}",
+                "title": text(self._language, "notification_title"),
+                "message": text(self._language, "notification_message", version=version, lines=message),
                 # Millisekunden: zwei Benachrichtigungen innerhalb derselben
                 # Sekunde haetten sonst dieselbe ID und wuerden sich gegenseitig
                 # ueberschreiben (eine Doppelung waere dadurch unsichtbar).

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import adminHtml from "../../custom_components/release_notes_manager/release-notes.html?raw";
 
 // Das Admin-Interface ist reines JavaScript ohne Build. Der Test liest den Block zwischen den Markern aus der Datei.
-const block = /\/\/ <version-core>\n([\s\S]*?)\/\/ <\/version-core>/.exec(adminHtml);
+const block = /\/\/ <version-core>\r?\n([\s\S]*?)\/\/ <\/version-core>/.exec(adminHtml);
 if (!block) throw new Error("version-core block not found in release-notes.html");
 
 interface Core {
