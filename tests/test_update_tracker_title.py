@@ -21,20 +21,25 @@ def make_tracker(load_module, monkeypatch, entities, device=None):
     module = load_module("update_tracker")
     registry = {e.entity_id: e for e in entities}
 
-    ent_reg = MagicMock()
-    ent_reg.async_get.side_effect = registry.get
-    monkeypatch.setattr(module.er, "async_get", lambda hass: ent_reg)
+    # Die Registry-Module komplett ersetzen (statt Attribute des MagicMock-
+    # Platzhalters zu patchen): unabhaengig davon, welche Attribute der
+    # Platzhalter je nach Python-Version bereitstellt.
+    ent_reg = SimpleNamespace(async_get=registry.get)
     monkeypatch.setattr(
-        module.er,
-        "async_entries_for_device",
-        lambda reg, device_id: [e for e in registry.values() if e.device_id == device_id],
+        module,
+        "er",
+        SimpleNamespace(
+            async_get=lambda hass: ent_reg,
+            async_entries_for_device=lambda reg, device_id: [
+                e for e in registry.values() if e.device_id == device_id
+            ],
+        ),
     )
 
     if device is None:
         device = SimpleNamespace(name="ATN-Netdrive", name_by_user=None)
-    dev_reg = MagicMock()
-    dev_reg.async_get.side_effect = lambda did: device if did == DEVICE_ID else None
-    monkeypatch.setattr(module.dr, "async_get", lambda hass: dev_reg)
+    dev_reg = SimpleNamespace(async_get=lambda did: device if did == DEVICE_ID else None)
+    monkeypatch.setattr(module, "dr", SimpleNamespace(async_get=lambda hass: dev_reg))
 
     return module.UpdateTracker(MagicMock(), MagicMock())
 
