@@ -262,11 +262,27 @@ class UpdateTracker:
         }
 
     def _resolve_title(self, entity_id: str, state: State) -> str:
-        entry = er.async_get(self._hass).async_get(entity_id)
+        ent_reg = er.async_get(self._hass)
+        entry = ent_reg.async_get(entity_id)
         if entry is not None and entry.device_id is not None:
             device = dr.async_get(self._hass).async_get(entry.device_id)
             if device is not None:
-                return device.name_by_user or device.name or state.name
+                device_name = device.name_by_user or device.name or state.name
+                # Mehrere update-Entitaeten am selben Geraet (z.B. Synology DSM
+                # + Pakete): "Geraet - Entitaet" fuer eindeutige Zuordnung.
+                siblings = [
+                    e
+                    for e in er.async_entries_for_device(ent_reg, entry.device_id)
+                    if e.domain == "update"
+                ]
+                if len(siblings) > 1:
+                    entity_name = entry.name or entry.original_name
+                    if not entity_name:
+                        entity_name = state.name or entity_id
+                        if device_name and entity_name.startswith(f"{device_name} "):
+                            entity_name = entity_name[len(device_name) + 1:]
+                    return f"{device_name} - {entity_name}"
+                return device_name
         return state.attributes.get("title") or state.name
 
     # ------------------------------------------------------------------

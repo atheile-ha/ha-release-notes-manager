@@ -162,5 +162,5 @@ MIT, see [LICENSE](LICENSE).
 
 ---
 
-**Version:** 0.9.0  
+**Version:** 0.9.1  
 **Repository:** https://github.com/atheile-ha/ha-release-notes-manager

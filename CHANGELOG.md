@@ -1,5 +1,20 @@
 # Changelog - Release Notes Manager
 
+## [0.9.1] - 2026-12-03
+
+### 🐛 Bugfix
+
+**Devices with several update entities**
+- If a device has more than one update entity (e.g. Synology DSM since Home Assistant 2026.12), automatic entries are now titled "Device - Entity" so they can be told apart; devices with a single update entity keep the plain device name
+
+### 🔧 Technical
+
+- Backend version: v0.9.1
+- Admin version: v0.9.0 (unchanged)
+- Card: unchanged
+
+---
+
 ## [0.9.0] - 2026-11-28
 
 ### 🎉 New features
