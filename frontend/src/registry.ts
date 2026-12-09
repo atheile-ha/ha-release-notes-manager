@@ -49,8 +49,17 @@ export function keepDefined(
 ): () => void {
   const registry = options.registry ?? (() => window.customElements);
   let reported = false;
+  // Solange die Seite dieselbe Registry behält und diese alle Elemente kennt,
+  // ist jede weitere Prüfung nur ein Objektvergleich.
+  let settled: ElementRegistry | undefined;
   const check = (): void => {
-    if (!ensureDefined(registry(), elements) && !reported) {
+    const current = registry();
+    if (current === settled) {
+      return;
+    }
+    if (ensureDefined(current, elements)) {
+      settled = current;
+    } else if (!reported) {
       reported = true;
       options.onIncomplete?.();
     }

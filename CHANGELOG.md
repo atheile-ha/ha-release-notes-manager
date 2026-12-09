@@ -1,5 +1,42 @@
 # Changelog - Release Notes Manager
 
+## [0.10.0] - 2026-12-09
+
+### ⚠️ Breaking changes
+
+**Admin page only for administrators, inside Home Assistant**
+- The admin page now uses the logged-in Home Assistant connection and needs an administrator account. Opened directly in a browser tab, it only shows a hint
+- It is added to the sidebar automatically as **Release Notes**. A webpage dashboard you created for it yourself can be removed
+- The REST API (`/api/release_notes_manager/data` and `/api/release_notes_manager/version`) was removed
+
+**Import from versions before 0.5.0 removed**
+- The old file `www/release_data.json` is no longer imported. If you upgrade from such an old version, install 0.9.1 first
+
+### 🔒 Security
+
+- Closed a gap through which anyone who could reach Home Assistant could read and change the release notes and inject code into the admin page
+- Saved data is checked for type and size
+
+### 🎉 New features
+
+**Faster update documentation**
+- Finished updates are written after 15 seconds without further changes (at most 60 seconds) instead of after up to 5 minutes. Several updates close together still end up in one notification
+- A removed integration is recorded just as fast. If its entity is still registered (e.g. while the integration reloads), the integration waits up to 5 minutes
+
+**No more overwritten entries**
+- If the automatic update documentation writes while the admin page is open, the admin page reloads and keeps both changes
+
+### 🐛 Bugfix
+
+- Automatically created releases use the date in the Home Assistant time zone
+
+### 🔧 Technical
+
+- Less load: only real version changes of update entities are processed, and the card no longer reloads every 10 minutes
+- The admin page shows the package version; separate backend and admin versions were dropped
+
+---
+
 ## [0.9.1] - 2026-12-03
 
 ### 🐛 Bugfix

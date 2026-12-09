@@ -2,15 +2,31 @@
 
 Beobachtet alle update.*-Entitaeten der Instanz und legt bei abgeschlossenen
 Updates, Neuinstallationen und Deinstallationen automatisch Eintraege in den
-Release Notes an. Siehe .claude/plans/sunny-chasing-breeze.md fuer die
-vollstaendige Design-Herleitung (insbesondere: warum installed_version statt
-on/off-Transition verglichen wird, und warum der Cache erst beim Flush
-aktualisiert wird).
+Release Notes an.
 
-Doppelte Eintraege werden seit v0.6.3 auf drei Ebenen verhindert:
+Grundsaetze:
+- Verglichen wird das Attribut installed_version mit einem persistierten
+  Cache, nicht der on/off-Zustand: nur so faellt auch ein Update auf, das
+  waehrend eines Neustarts installiert wurde.
+- Der Cache wird erst beim Schreiben der Eintraege (Flush) nachgezogen. Geht
+  vorher etwas schief, wird das Ereignis beim naechsten Lauf erneut erkannt.
+
+Zeitverhalten:
+- Im laufenden Betrieb wird gesammelt, bis LIVE_QUIET Sekunden lang kein
+  weiteres Ereignis kommt, hoechstens aber LIVE_MAX_WAIT Sekunden. Mehrere
+  Updates kurz hintereinander landen so in einem Durchgang und einer
+  Benachrichtigung.
+- Beim HA-Start wird STARTUP_DELAY Sekunden gewartet, weil Integrationen ihre
+  Entitaeten erst nach und nach anlegen.
+- Verschwindet eine Entitaet, ist sie aber noch in der Entity-Registry
+  eingetragen, wurde ihre Integration meist nur neu geladen. Eine
+  Deinstallation wird dann erst nach UNINSTALL_HOLD Sekunden dokumentiert.
+
+Doppelte Eintraege werden auf drei Ebenen verhindert:
 1. EINE gemeinsame Warteschlange, verschluesselt nach entity_id - dasselbe
-   Ereignis kann weder mehrfach in einem Batch noch in zwei parallelen
-   Batches (Live-Erkennung + HA-Start-Erkennung) landen.
+   Ereignis kann nicht mehrfach in einem Durchgang landen, auch wenn es beim
+   Hochfahren sowohl als state_changed-Event als auch beim Abgleich mit dem
+   Cache auffaellt.
 2. Gegenpruefung am Ende der Wartezeit: der aktuelle Entitaets-Zustand muss
    das vorgemerkte Ereignis noch bestaetigen.
 3. Duplikat-Pruefung gegen die bereits im Ziel-Release vorhandenen Eintraege.
@@ -19,14 +35,16 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime
+from collections.abc import Mapping
 from typing import Any
 
+from homeassistant.components import persistent_notification
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_STATE_CHANGED, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import CoreState, Event, HomeAssistant, State
+from homeassistant.core import CALLBACK_TYPE, CoreState, Event, HomeAssistant, State, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .storage import ReleaseNotesStorage
 from .texts import language_of, text
@@ -37,11 +55,30 @@ _LOGGER = logging.getLogger(__name__)
 CACHE_STORAGE_VERSION = 1
 CACHE_STORAGE_KEY = "release_notes_manager_update_cache"
 
-LIVE_FLUSH_DELAY = 300  # 5 Minuten - Live erkannte Updates ohne Neustart
-STARTUP_FLUSH_DELAY = 120  # 2 Minuten ab EVENT_HOMEASSISTANT_STARTED
+LIVE_QUIET = 15  # Sekunden ohne weiteres Ereignis, dann wird geschrieben
+LIVE_MAX_WAIT = 60  # spaetestens so lange nach dem ersten Ereignis eines Durchgangs
+STARTUP_DELAY = 120  # ab EVENT_HOMEASSISTANT_STARTED
+UNINSTALL_HOLD = 300  # Entitaet weg, aber noch in der Registry: so lange abwarten
+DUE_TOLERANCE = 0.5  # Timer duerfen minimal zu frueh feuern
 
 CATEGORY_UPDATE = {"id": "update", "key": "category_update", "color": "gray"}
 CATEGORY_INTEGRATION = {"id": "integration", "key": "category_integration", "color": "blue-dark"}
+
+
+@callback
+def _is_relevant_state_change(event_data: Mapping[str, Any]) -> bool:
+    """Vorfilter ohne Coroutine: nur update.*-Entitaeten mit moeglicher Versionsaenderung.
+
+    Fortschritts-Events (in_progress, update_percentage) und alle anderen
+    Domains werden hier verworfen, bevor ein Task entsteht.
+    """
+    if not event_data["entity_id"].startswith("update."):
+        return False
+    old_state: State | None = event_data.get("old_state")
+    new_state: State | None = event_data.get("new_state")
+    if old_state is None or new_state is None:
+        return True
+    return old_state.attributes.get("installed_version") != new_state.attributes.get("installed_version")
 
 
 class UpdateTracker:
@@ -55,13 +92,11 @@ class UpdateTracker:
 
         # EINE Warteschlange fuer beide Erkennungswege (Live + HA-Start),
         # verschluesselt nach entity_id: pro Entitaet steht hoechstens ein
-        # Ereignis an. Zwei getrennte Listen mit zwei Timern (bis v0.6.2)
-        # erzeugten doppelte Eintraege, weil ein Versionswechsel beim
-        # Hochfahren sowohl als state_changed-Event (Entitaet wird angelegt)
-        # als auch beim Baseline-Vergleich in EVENT_HOMEASSISTANT_STARTED
-        # auffiel - der Cache wird ja erst beim Flush nachgezogen.
+        # Ereignis an. Jedes Ereignis traegt seine Faelligkeit ("due",
+        # time.monotonic()) und bei Deinstallationen "hold_until".
         self._pending: dict[str, dict[str, Any]] = {}
-        self._flush_unsub = None
+        self._batch_start: float | None = None
+        self._flush_unsub: CALLBACK_TYPE | None = None
         self._flush_due: float | None = None
 
     @property
@@ -75,7 +110,11 @@ class UpdateTracker:
         if stored is not None:
             self._cache = stored
 
-        self._hass.bus.async_listen(EVENT_STATE_CHANGED, self._async_handle_state_changed)
+        self._hass.bus.async_listen(
+            EVENT_STATE_CHANGED,
+            self._async_handle_state_changed,
+            event_filter=_is_relevant_state_change,
+        )
         self._hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, self._async_handle_started)
 
         # Falls die Integration erst NACH dem HA-Start (neu) geladen wird,
@@ -85,15 +124,11 @@ class UpdateTracker:
         if self._hass.state == CoreState.running:
             await self._async_handle_started(None)
 
-    async def _autoupdate_enabled(self) -> bool:
-        data = await self._storage.async_load()
-        return bool(data.get("settings", {}).get("autoUpdateDocs", True))
-
     # ------------------------------------------------------------------
     # HA-Start: Baseline-Seed ODER Diff gegen persistierten Cache
     # ------------------------------------------------------------------
     async def _async_handle_started(self, event: Event | None) -> None:
-        if not await self._autoupdate_enabled():
+        if not self._storage.auto_update_docs:
             return
 
         current_entities = {
@@ -114,43 +149,37 @@ class UpdateTracker:
             return
 
         cached_entities = self._cache.get("entities", {})
+        due = time.monotonic() + STARTUP_DELAY
         queued = False
 
         # Deinstallation: im Cache, aber nicht mehr live vorhanden
         for entity_id, cached in cached_entities.items():
             if entity_id not in current_entities:
-                self._queue(entity_id, {
-                    "entity_id": entity_id,
-                    "title": cached.get("title") or entity_id,
-                    "details": text(self._language, "uninstall", version=cached.get("installed_version") or "?"),
-                    "category": CATEGORY_INTEGRATION,
-                    "kind": "uninstall",
-                })
+                self._queue(entity_id, self._uninstall_item(entity_id, cached, None), due, hold_until=due)
                 queued = True
 
         # Neuinstallation / abgeschlossenes Update
         for entity_id, state in current_entities.items():
-            if await self._diff_and_queue(entity_id, state, cached_entities.get(entity_id)):
+            item = await self._diff(entity_id, state, cached_entities.get(entity_id))
+            if item is not None:
+                self._queue(entity_id, item, due)
                 queued = True
 
         if queued:
             _LOGGER.debug(
                 "Update-Tracker: %d Ereignis(se) beim HA-Start vorgemerkt, Flush in %ds",
-                len(self._pending), STARTUP_FLUSH_DELAY,
+                len(self._pending), STARTUP_DELAY,
             )
-            self._schedule_flush(STARTUP_FLUSH_DELAY)
+            self._reschedule()
 
     # ------------------------------------------------------------------
     # Laufender Betrieb
     # ------------------------------------------------------------------
     async def _async_handle_state_changed(self, event: Event) -> None:
-        entity_id = event.data.get("entity_id", "")
-        if not entity_id.startswith("update."):
+        if not self._storage.auto_update_docs:
             return
 
-        if not await self._autoupdate_enabled():
-            return
-
+        entity_id: str = event.data["entity_id"]
         old_state: State | None = event.data.get("old_state")
         new_state: State | None = event.data.get("new_state")
         cached_entities = self._cache.get("entities", {})
@@ -158,14 +187,14 @@ class UpdateTracker:
         if new_state is None:
             cached = cached_entities.get(entity_id)
             if cached is not None:
-                self._queue(entity_id, {
-                    "entity_id": entity_id,
-                    "title": cached.get("title") or (old_state.name if old_state else entity_id),
-                    "details": text(self._language, "uninstall", version=cached.get("installed_version") or "?"),
-                    "category": CATEGORY_INTEGRATION,
-                    "kind": "uninstall",
-                })
-                self._schedule_flush(LIVE_FLUSH_DELAY)
+                now = time.monotonic()
+                self._queue(
+                    entity_id,
+                    self._uninstall_item(entity_id, cached, old_state),
+                    self._live_due(now),
+                    hold_until=now + UNINSTALL_HOLD,
+                )
+                self._reschedule()
             return
 
         if new_state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
@@ -176,57 +205,105 @@ class UpdateTracker:
         # darf nicht dokumentiert werden.
         if self._pending.get(entity_id, {}).get("kind") == "uninstall":
             del self._pending[entity_id]
+            self._reschedule()
 
-        # Billige Vorab-Pruefung ohne I/O: filtert in_progress/update_percentage-Zwischenevents
         if (
             old_state is not None
             and old_state.attributes.get("installed_version") == new_state.attributes.get("installed_version")
         ):
             return
 
-        if await self._diff_and_queue(entity_id, new_state, cached_entities.get(entity_id)):
-            self._schedule_flush(LIVE_FLUSH_DELAY)
+        item = await self._diff(entity_id, new_state, cached_entities.get(entity_id))
+        if item is not None:
+            self._queue(entity_id, item, self._live_due(time.monotonic()))
+            self._reschedule()
 
-    def _queue(self, entity_id: str, item: dict[str, Any]) -> None:
+    def _live_due(self, now: float) -> float:
+        """Faelligkeit des laufenden Durchgangs: Ruhezeit, aber nicht ueber die Hoechstwartezeit.
+
+        Alle bereits anstehenden Ereignisse werden auf denselben Zeitpunkt
+        gelegt, damit sie gemeinsam geschrieben und gemeldet werden.
+        """
+        if self._batch_start is None:
+            self._batch_start = now
+        due = min(now + LIVE_QUIET, self._batch_start + LIVE_MAX_WAIT)
+        for item in self._pending.values():
+            item["due"] = due
+        return due
+
+    def _queue(
+        self, entity_id: str, item: dict[str, Any], due: float, hold_until: float | None = None
+    ) -> None:
         """Ereignis vormerken - pro Entitaet gewinnt immer das juengste."""
+        item["due"] = due
+        if hold_until is not None:
+            item["hold_until"] = hold_until
         self._pending[entity_id] = item
 
-    def _schedule_flush(self, delay: float) -> None:
-        """Flush-Timer setzen bzw. vorziehen, wenn die neue Frist frueher endet."""
-        due = time.monotonic() + delay
+    def _reschedule(self) -> None:
+        """Den Timer auf die frueheste Faelligkeit der Warteschlange setzen."""
+        next_due = min((item["due"] for item in self._pending.values()), default=None)
+        if next_due == self._flush_due:
+            return
         if self._flush_unsub is not None:
-            if self._flush_due is not None and self._flush_due <= due:
-                return
             self._flush_unsub()
-        self._flush_due = due
-        self._flush_unsub = async_call_later(self._hass, delay, self._flush_pending)
+            self._flush_unsub = None
+        self._flush_due = next_due
+        if next_due is not None:
+            delay = max(0.0, next_due - time.monotonic())
+            self._flush_unsub = async_call_later(self._hass, delay, self._async_flush_due)
+
+    def _ready(self, item: dict[str, Any], now: float) -> bool:
+        """Ist das Ereignis faellig? Haelt Deinstallationen zurueck, solange die Registry die Entitaet noch kennt."""
+        if item["due"] > now + DUE_TOLERANCE:
+            return False
+        hold_until = item.get("hold_until")
+        if (
+            item["kind"] == "uninstall"
+            and hold_until is not None
+            and hold_until > now + DUE_TOLERANCE
+            and er.async_get(self._hass).async_get(item["entity_id"]) is not None
+        ):
+            item["due"] = hold_until
+            return False
+        return True
+
+    def _uninstall_item(
+        self, entity_id: str, cached: dict[str, Any], old_state: State | None
+    ) -> dict[str, Any]:
+        return {
+            "entity_id": entity_id,
+            "title": cached.get("title") or (old_state.name if old_state else entity_id),
+            "details": text(self._language, "uninstall", version=cached.get("installed_version") or "?"),
+            "category": CATEGORY_INTEGRATION,
+            "kind": "uninstall",
+        }
 
     # ------------------------------------------------------------------
-    # Diff-Logik - mutiert die Pending-Queue, den Cache nur im
-    # Sonderfall "Wert war noch unbekannt" (siehe Kommentar unten)
+    # Diff-Logik - liefert das vorzumerkende Ereignis; den Cache aendert sie
+    # nur im Sonderfall "Wert war noch unbekannt" (siehe Kommentar unten)
     # ------------------------------------------------------------------
-    async def _diff_and_queue(
+    async def _diff(
         self,
         entity_id: str,
         state: State,
         cached: dict[str, Any] | None,
-    ) -> bool:
+    ) -> dict[str, Any] | None:
         installed_version = state.attributes.get("installed_version")
         if installed_version is None:
-            return False
+            return None
 
         if cached is None:
             if not self._cache.get("baseline_done"):
-                return False
-            self._queue(entity_id, {
+                return None
+            return {
                 "entity_id": entity_id,
                 "title": self._resolve_title(entity_id, state),
                 "details": text(self._language, "install", version=installed_version),
                 "category": CATEGORY_INTEGRATION,
                 "kind": "install",
                 "expected_version": installed_version,
-            })
-            return True
+            }
 
         cached_version = cached.get("installed_version")
 
@@ -239,20 +316,19 @@ class UpdateTracker:
             # sonst gar kein Flush fuer dieses Ereignis ausgeloest wird).
             self._cache.setdefault("entities", {})[entity_id] = self._snapshot(state)
             await self._cache_store.async_save(self._cache)
-            return False
+            return None
 
         if cached_version != installed_version:
-            self._queue(entity_id, {
+            return {
                 "entity_id": entity_id,
                 "title": self._resolve_title(entity_id, state),
                 "details": f"{cached_version} → {installed_version}",
                 "category": CATEGORY_UPDATE,
                 "kind": "update",
                 "expected_version": installed_version,
-            })
-            return True
+            }
 
-        return False
+        return None
 
     def _snapshot(self, state: State) -> dict[str, Any]:
         return {
@@ -288,11 +364,24 @@ class UpdateTracker:
     # ------------------------------------------------------------------
     # Flush
     # ------------------------------------------------------------------
-    async def _flush_pending(self, _now: Any = None) -> None:
+    async def _async_flush_due(self, _now: Any = None) -> None:
         self._flush_unsub = None
         self._flush_due = None
-        pending, self._pending = self._pending, {}
-        await self._flush(list(pending.values()))
+        now = time.monotonic()
+        ready = {
+            entity_id: item for entity_id, item in self._pending.items() if self._ready(item, now)
+        }
+        for entity_id in ready:
+            del self._pending[entity_id]
+        if ready:
+            self._batch_start = None
+        self._reschedule()
+        if not ready:
+            return
+        try:
+            await self._flush(list(ready.values()))
+        except Exception:
+            _LOGGER.exception("Update-Tracker: Eintraege konnten nicht geschrieben werden")
 
     def _confirm(self, item: dict[str, Any]) -> bool:
         """Gegenpruefung am Ende der Wartezeit gegen den aktuellen Zustand.
@@ -332,56 +421,60 @@ class UpdateTracker:
         if not pending:
             return
 
-        data = await self._storage.async_load()
-        categories = data.setdefault("categories", [])
-        releases = data.setdefault("releases", [])
-
-        release, release_created = self._resolve_target_release(
-            releases, data.get("knownIssues", []), get_scheme(data.get("settings"))
-        )
         cache_entities = dict(self._cache.get("entities", {}))
         notification_lines: list[str] = []
+        target_version = ""
 
-        for item in pending:
-            category_id = self._resolve_or_create_category(
-                categories,
-                item["category"]["id"],
-                text(self._language, item["category"]["key"]),
-                item["category"]["color"],
+        def apply(data: dict[str, Any]) -> bool:
+            nonlocal target_version
+            categories = data.setdefault("categories", [])
+            releases = data.setdefault("releases", [])
+            release, release_created = self._resolve_target_release(
+                releases, data.get("knownIssues", []), get_scheme(data.get("settings"))
             )
+            target_version = release["version"]
 
-            # Letzte Absicherung: identischer Eintrag schon im Ziel-Release?
-            # Der Cache wird trotzdem nachgezogen, sonst wuerde dasselbe
-            # Ereignis bei jedem weiteren Durchlauf erneut erkannt.
-            if self._entry_exists(release, item["title"], item["details"], category_id):
-                _LOGGER.info(
-                    "Update-Tracker: Eintrag '%s: %s' existiert bereits in Release %s, uebersprungen",
-                    item["title"], item["details"], release["version"],
+            for item in pending:
+                category_id = self._resolve_or_create_category(
+                    categories,
+                    item["category"]["id"],
+                    text(self._language, item["category"]["key"]),
+                    item["category"]["color"],
                 )
-            else:
-                entry_id = int(time.time() * 1000) + len(release["changes"])
-                release["changes"].insert(0, {
-                    "id": entry_id,
-                    "title": item["title"],
-                    "details": item["details"],
-                    "category": category_id,
-                })
-                notification_lines.append(f"- {item['title']}: {item['details']}")
 
-            # Cache-Mutation erst jetzt, beim erfolgreichen Flush (Idempotenz-Prinzip)
-            if item["kind"] == "uninstall":
-                cache_entities.pop(item["entity_id"], None)
-            else:
-                state = self._hass.states.get(item["entity_id"])
-                if state is not None:
-                    cache_entities[item["entity_id"]] = self._snapshot(state)
+                # Letzte Absicherung: identischer Eintrag schon im Ziel-Release?
+                # Der Cache wird trotzdem nachgezogen, sonst wuerde dasselbe
+                # Ereignis bei jedem weiteren Durchlauf erneut erkannt.
+                if self._entry_exists(release, item["title"], item["details"], category_id):
+                    _LOGGER.info(
+                        "Update-Tracker: Eintrag '%s: %s' existiert bereits in Release %s, uebersprungen",
+                        item["title"], item["details"], release["version"],
+                    )
+                else:
+                    entry_id = int(time.time() * 1000) + len(release["changes"])
+                    release["changes"].insert(0, {
+                        "id": entry_id,
+                        "title": item["title"],
+                        "details": item["details"],
+                        "category": category_id,
+                    })
+                    notification_lines.append(f"- {item['title']}: {item['details']}")
 
-        # Wurde ausschliesslich wegen Duplikaten nichts geschrieben, darf kein
-        # leeres Release zurueckbleiben.
-        if release_created and not release["changes"]:
-            releases.remove(release)
+                # Cache-Mutation erst jetzt, beim erfolgreichen Flush (Idempotenz-Prinzip)
+                if item["kind"] == "uninstall":
+                    cache_entities.pop(item["entity_id"], None)
+                else:
+                    state = self._hass.states.get(item["entity_id"])
+                    if state is not None:
+                        cache_entities[item["entity_id"]] = self._snapshot(state)
 
-        await self._storage.async_save(data)
+            # Wurde ausschliesslich wegen Duplikaten nichts geschrieben, darf kein
+            # leeres Release zurueckbleiben - und es muss gar nicht gespeichert werden.
+            if release_created and not release["changes"]:
+                releases.remove(release)
+            return bool(notification_lines)
+
+        await self._storage.async_update(apply)
 
         self._cache = {"baseline_done": True, "entities": cache_entities}
         await self._cache_store.async_save(self._cache)
@@ -391,9 +484,9 @@ class UpdateTracker:
 
         _LOGGER.info(
             "Update-Tracker: %d Eintrag/Eintraege in Release %s dokumentiert",
-            len(notification_lines), release["version"],
+            len(notification_lines), target_version,
         )
-        await self._notify(release["version"], notification_lines)
+        self._notify(target_version, notification_lines)
 
     def _entry_exists(
         self, release: dict[str, Any], title: str, details: str, category_id: str
@@ -412,9 +505,10 @@ class UpdateTracker:
 
         Existiert fuer heute schon ein Release, bekommt es die Eintraege und es
         wird keine neue Version vergeben. Sonst richtet sich die Nummer nach dem
-        gewaehlten Versionsschema (siehe versioning.py).
+        gewaehlten Versionsschema (siehe versioning.py). "Heute" gilt in der
+        Zeitzone von Home Assistant, nicht in der des Systems.
         """
-        now = datetime.now()
+        now = dt_util.now()
         today = now.strftime("%Y-%m-%d")
 
         for release in releases:
@@ -459,19 +553,15 @@ class UpdateTracker:
         categories.append({"id": candidate_id, "label": candidate_label, "color": color})
         return candidate_id
 
-    async def _notify(self, version: str, lines: list[str]) -> None:
-        message = "\n".join(lines)
-        await self._hass.services.async_call(
-            "persistent_notification",
-            "create",
-            {
-                "title": text(self._language, "notification_title"),
-                "message": text(self._language, "notification_message", version=version, lines=message),
-                # Millisekunden: zwei Benachrichtigungen innerhalb derselben
-                # Sekunde haetten sonst dieselbe ID und wuerden sich gegenseitig
-                # ueberschreiben (eine Doppelung waere dadurch unsichtbar).
-                "notification_id": f"release_notes_manager_update_{int(time.time() * 1000)}",
-            },
+    def _notify(self, version: str, lines: list[str]) -> None:
+        persistent_notification.async_create(
+            self._hass,
+            text(self._language, "notification_message", version=version, lines="\n".join(lines)),
+            title=text(self._language, "notification_title"),
+            # Millisekunden: zwei Benachrichtigungen innerhalb derselben
+            # Sekunde haetten sonst dieselbe ID und wuerden sich gegenseitig
+            # ueberschreiben (eine Doppelung waere dadurch unsichtbar).
+            notification_id=f"release_notes_manager_update_{int(time.time() * 1000)}",
         )
 
 

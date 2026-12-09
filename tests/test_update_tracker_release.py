@@ -1,5 +1,6 @@
 """Auswahl bzw. Anlage des Ziel-Releases der automatischen Update-Erfassung."""
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,7 +15,7 @@ class FixedDatetime(datetime):
 @pytest.fixture
 def tracker(load_module, monkeypatch):
     module = load_module("update_tracker")
-    monkeypatch.setattr(module, "datetime", FixedDatetime)
+    monkeypatch.setattr(module, "dt_util", SimpleNamespace(now=FixedDatetime.now))
     return module.UpdateTracker(MagicMock(), MagicMock())
 
 

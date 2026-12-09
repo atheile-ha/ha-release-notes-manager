@@ -1,0 +1,3 @@
+pytest-homeassistant-custom-component
+# Die Integration hängt vom Frontend ab; dessen Paket bringt der Test-Harness nicht mit
+home-assistant-frontend

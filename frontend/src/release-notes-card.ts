@@ -14,8 +14,6 @@ import {
 import { cardStyles } from "./styles";
 import type { CardConfig, CardData, HomeAssistant, KnownIssue, Release, ReleaseItem } from "./types";
 
-// Fallback, falls ein Ereignis der Subscription verloren geht
-const REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 const DEFAULT_COUNT = 1;
 const MAX_COUNT = 50;
 const DEFAULT_AUTO_COLLAPSE_S = 30;
@@ -55,7 +53,6 @@ export class ReleaseNotesCard extends LitElement {
   private _started = false;
   private _dark = false;
   private _newestId: number | null = null;
-  private _refreshTimer?: number;
   private _collapseTimer?: number;
   private _connectionUnsub?: () => void;
   private _unsubscribe?: Promise<() => Promise<void>>;
@@ -88,11 +85,6 @@ export class ReleaseNotesCard extends LitElement {
 
   public override connectedCallback(): void {
     super.connectedCallback();
-    this._refreshTimer = window.setInterval(() => {
-      if (this.hass && this._started) {
-        void this._load(this.hass, true);
-      }
-    }, REFRESH_INTERVAL_MS);
     if (this.hass && this._started) {
       // Wieder eingehängt (z. B. nach dem Bearbeiten des Dashboards)
       this._watch(this.hass);
@@ -101,7 +93,6 @@ export class ReleaseNotesCard extends LitElement {
   }
 
   public override disconnectedCallback(): void {
-    window.clearInterval(this._refreshTimer);
     window.clearTimeout(this._collapseTimer);
     this._connectionUnsub?.();
     this._connectionUnsub = undefined;

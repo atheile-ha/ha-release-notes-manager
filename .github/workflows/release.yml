@@ -37,10 +37,10 @@ jobs:
       - name: Create ZIP
         run: |
           cd custom_components
-          zip -r ../release_notes_manager-${{ steps.version.outputs.version }}.zip release_notes_manager/
+          zip -r ../release_notes_manager-${{ steps.version.outputs.version }}.zip release_notes_manager/ -x '*/__pycache__/*'
       
       - name: Upload Release Asset
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           files: release_notes_manager-${{ steps.version.outputs.version }}.zip
         env:

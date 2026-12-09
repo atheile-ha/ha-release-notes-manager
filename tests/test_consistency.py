@@ -41,6 +41,14 @@ class TestManifest:
         assert keys[:2] == ["domain", "name"]
         assert keys[2:] == sorted(keys[2:])
 
+    def test_integration_metadata(self, manifest):
+        assert manifest["codeowners"]
+        assert manifest["integration_type"] == "service"
+        assert manifest["iot_class"] == "calculated"
+        # Der Code verwendet hass.http, das Frontend und die Websocket-API direkt
+        assert set(manifest["dependencies"]) == {"frontend", "http", "websocket_api"}
+        assert "after_dependencies" not in manifest
+
     def test_yaml_setup_declares_a_config_schema(self):
         # hassfest verlangt ein CONFIG_SCHEMA, wenn die Integration async_setup implementiert
         init = read(INTEGRATION / "__init__.py")
@@ -61,15 +69,10 @@ class TestVersions:
         assert lock["version"] == version
         assert lock["packages"][""]["version"] == version
 
-    def test_admin_version_is_consistent(self, admin_html):
-        const = re.search(r"const ADMIN_VERSION = '([^']+)'", admin_html).group(1)
-        meta = re.search(r'<meta id="version-meta" name="version" content="([^"]+)"', admin_html).group(1)
-        title = re.search(r"<title>.*Admin v([\d.]+)</title>", admin_html).group(1)
-        footer = re.search(r'class="version-footer">\s*Admin: v([\d.]+)', admin_html).group(1)
-        assert const == meta == title == footer
-        # Der Server meldet diese Version; bei Abweichung lädt sich die Seite neu
-        init = read(INTEGRATION / "__init__.py")
-        assert re.search(r'^ADMIN_VERSION = "([^"]+)"', init, re.M).group(1) == const
+    def test_admin_page_has_no_own_version(self, admin_html):
+        # Seit 0.10.0 zeigt die Admin-Seite die Paketversion, die der Server liefert
+        assert "ADMIN_VERSION" not in admin_html
+        assert "version-meta" not in admin_html
 
     def test_changelog_and_readme_name_the_current_version(self, manifest):
         version = manifest["version"]

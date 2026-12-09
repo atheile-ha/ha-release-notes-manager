@@ -10,7 +10,7 @@ export function subscribeUpdates(
   hass: HomeAssistant,
   onUpdate: () => void,
 ): Promise<() => Promise<void>> {
-  return hass.connection.subscribeMessage<{ updated: boolean }>(() => onUpdate(), {
+  return hass.connection.subscribeMessage<{ updated: boolean; revision?: number }>(() => onUpdate(), {
     type: "release_notes_manager/subscribe",
   });
 }

@@ -27,6 +27,10 @@ _STUBBED = (
     "homeassistant.helpers.event",
     "homeassistant.helpers.storage",
     "homeassistant.helpers.dispatcher",
+    "homeassistant.components",
+    "homeassistant.components.persistent_notification",
+    "homeassistant.util",
+    "homeassistant.util.dt",
 )
 
 
@@ -35,6 +39,8 @@ def load_module():
     """Liefert eine Funktion, die ein Modul der Integration ohne Home Assistant laedt."""
     for name in _STUBBED:
         sys.modules[name] = MagicMock()
+    # Dekorator ohne Wirkung, damit dekorierte Funktionen testbar bleiben
+    sys.modules["homeassistant.core"].callback = lambda func: func
     package = types.ModuleType("release_notes_manager")
     package.__path__ = [str(INTEGRATION)]
     sys.modules["release_notes_manager"] = package

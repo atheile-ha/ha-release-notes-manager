@@ -1,8 +1,19 @@
-"""Storage layer for Release Notes Manager - HA-Storage based."""
+"""Datenhaltung des Release Notes Managers im Home-Assistant-Storage.
+
+Die Daten werden beim Start einmal geladen und danach im Speicher gehalten.
+Jedes Speichern erhöht eine Revision. Das Admin-Interface schickt die Revision
+mit, auf der seine Änderung beruht; hat inzwischen jemand anderes gespeichert
+(etwa die automatische Update-Dokumentation), wird das Speichern mit
+RevisionConflict abgelehnt statt dessen Einträge zu überschreiben.
+"""
+from __future__ import annotations
+
+import asyncio
+import copy
 import logging
-import json
-from pathlib import Path
+from collections.abc import Callable
 from typing import Any
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
@@ -12,153 +23,78 @@ from .texts import default_categories, language_of
 
 _LOGGER = logging.getLogger(__name__)
 
-# Storage configuration
 STORAGE_VERSION = 1
 STORAGE_KEY = "release_notes_manager"
 
-# Migration constants
-MIGRATION_MARKER = "migrated"
-OLD_DATA_FILE = "www/release_data.json"
+
+class RevisionConflict(Exception):
+    """Die Daten wurden seit dem Laden durch den Aufrufer geändert."""
 
 
 class ReleaseNotesStorage:
-    """HA-Storage based data persistence with automatic migration."""
-    
-    def __init__(self, hass: HomeAssistant):
-        """Initialize HA-Storage."""
+    """Persistenz mit Zwischenspeicher, Revision und Schreibsperre."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
         self._hass = hass
-        self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-        self._migrated = False
-    
-    async def async_load(self) -> dict[str, Any]:
-        """Load data with automatic migration from old JSON file."""
-        # Load from HA-Storage
-        data = await self._store.async_load()
-        
-        # Migration: Check if we need to migrate from old file
-        if data is None and not self._migrated:
-            data = await self._migrate_from_old_file()
-            self._migrated = True
-        
-        # Return data or default structure
-        if data is not None:
-            return data
-        
-        # No data found, return default structure
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._data: dict[str, Any] = {}
+        self._lock = asyncio.Lock()
+
+    async def async_initialize(self) -> None:
+        """Gespeicherte Daten einmalig laden, sonst mit Standardwerten beginnen."""
+        stored = await self._store.async_load()
+        self._data = stored if isinstance(stored, dict) else self._default_data()
+        self._data.setdefault("revision", 0)
+
+    @property
+    def data(self) -> dict[str, Any]:
+        """Aktueller Stand zum Lesen. Nicht verändern - dafür async_update verwenden."""
+        return self._data
+
+    @property
+    def revision(self) -> int:
+        return int(self._data.get("revision", 0))
+
+    @property
+    def auto_update_docs(self) -> bool:
+        return bool(self._data.get("settings", {}).get("autoUpdateDocs", True))
+
+    async def async_replace(self, data: dict[str, Any], expected_revision: int) -> int:
+        """Alle Daten ersetzen (Admin-Interface); liefert die neue Revision."""
+        async with self._lock:
+            if expected_revision != self.revision:
+                raise RevisionConflict
+            return await self._async_write(dict(data))
+
+    async def async_update(self, mutate: Callable[[dict[str, Any]], bool]) -> int | None:
+        """Eine Kopie der Daten verändern und speichern (Update-Tracker).
+
+        mutate gibt False zurück, wenn nichts gespeichert werden soll. Liefert
+        die neue Revision oder None, wenn nicht gespeichert wurde.
+        """
+        async with self._lock:
+            data = copy.deepcopy(self._data)
+            if not mutate(data):
+                return None
+            return await self._async_write(data)
+
+    async def _async_write(self, data: dict[str, Any]) -> int:
+        revision = self.revision + 1
+        data["revision"] = revision
+        await self._store.async_save(data)
+        self._data = data
+        _LOGGER.debug("Daten gespeichert (Revision %d)", revision)
+        async_dispatcher_send(self._hass, SIGNAL_DATA_UPDATED, revision)
+        return revision
+
+    def _default_data(self) -> dict[str, Any]:
         return {
             "releases": [],
             "knownIssues": [],
             "categories": self._get_default_categories(),
-            "settings": self._get_default_settings()
+            "settings": self._get_default_settings(),
         }
-    
-    async def _migrate_from_old_file(self) -> dict[str, Any] | None:
-        """
-        Migrate data from old /config/www/release_data.json to HA-Storage.
-        
-        Migration happens exactly once when:
-        - HA-Storage does not exist yet
-        - Old file exists
-        
-        Migration process:
-        1. Read old file
-        2. Save to new HA-Storage
-        3. Rename old file to .migrated (preserve for rollback)
-        4. Log success
-        
-        Returns migrated data or None if no migration needed.
-        """
-        old_file = Path(self._hass.config.path(OLD_DATA_FILE))
-        
-        # Gate: Only migrate if old file exists
-        if not old_file.exists():
-            _LOGGER.debug("No old data file found, skipping migration")
-            self._migrated = True
-            return None
-        
-        # Gate: Check if already migrated (file renamed)
-        migrated_marker = old_file.with_suffix(f'.json.{MIGRATION_MARKER}')
-        if migrated_marker.exists():
-            _LOGGER.debug("Migration already completed (marker found)")
-            self._migrated = True
-            return None
-        
-        try:
-            _LOGGER.info(
-                "Starting migration from %s to HA-Storage", 
-                old_file
-            )
-            
-            # Read old file
-            data = await self._hass.async_add_executor_job(
-                self._read_old_file,
-                old_file
-            )
-            
-            if data is None:
-                _LOGGER.warning("Old file exists but could not be read")
-                self._migrated = True
-                return None
-            
-            # Validate data structure
-            if not isinstance(data, dict):
-                _LOGGER.error("Invalid data structure in old file")
-                self._migrated = True
-                return None
-            
-            # Save to new HA-Storage
-            await self._store.async_save(data)
-            _LOGGER.info(
-                "Data migrated to HA-Storage successfully: %d releases, %d issues",
-                len(data.get('releases', [])),
-                len(data.get('knownIssues', []))
-            )
-            
-            # Preserve old file for rollback (rename to .migrated)
-            await self._hass.async_add_executor_job(
-                old_file.rename,
-                migrated_marker
-            )
-            _LOGGER.info(
-                "Old file preserved as %s (for manual rollback)",
-                migrated_marker.name
-            )
-            
-            self._migrated = True
-            return data
-            
-        except Exception as e:
-            _LOGGER.error(
-                "Migration failed: %s - Old file preserved, no data loss",
-                str(e)
-            )
-            self._migrated = True
-            return None
-    
-    def _read_old_file(self, file_path: Path) -> dict[str, Any] | None:
-        """Read old JSON file (sync)."""
-        try:
-            with open(file_path, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception as e:
-            _LOGGER.error("Error reading old file: %s", str(e))
-            return None
-    
-    async def async_save(self, data: dict[str, Any]) -> bool:
-        """Save data to HA-Storage."""
-        try:
-            # Save to HA-Storage (atomic write with backup)
-            await self._store.async_save(data)
 
-            _LOGGER.info("Data saved to HA-Storage successfully")
-            # Dashboard-Karten über die Websocket-Subscription benachrichtigen
-            async_dispatcher_send(self._hass, SIGNAL_DATA_UPDATED)
-            return True
-            
-        except Exception as e:
-            _LOGGER.error("Error saving data: %s", str(e))
-            return False
-    
     def _get_default_categories(self) -> list[dict[str, str]]:
         """Get default categories in the language of Home Assistant."""
         return default_categories(language_of(self._hass))
@@ -170,14 +106,5 @@ class ReleaseNotesStorage:
             # Versionsschema fuer neue Releases: "calver" (YYYY.MM.ZZ) oder "semver" (xx.yy.zz)
             "versionScheme": "calver",
             # Nur calver: Version beim manuellen Anlegen eines Releases vorausfuellen
-            "versionPrefill": False
+            "versionPrefill": False,
         }
-
-
-def get_storage(hass: HomeAssistant) -> ReleaseNotesStorage:
-    """
-    Get storage instance (HA-Storage based).
-    
-    Changed in v0.5.0: Removed storage_type parameter, always uses HA-Storage.
-    """
-    return ReleaseNotesStorage(hass)
